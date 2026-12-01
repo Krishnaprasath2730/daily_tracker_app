@@ -3,6 +3,7 @@ import { ACCOUNTS } from "../../shared/constants";
 import { SHIFT_DEFS } from "../../shared/roster";
 import { query, queryOne } from "../db/pool";
 import { isManager } from "../middleware/auth";
+import { reportQueueCounts } from "../services/reports";
 import { addDays, localDateKey } from "../utils/dates";
 
 export const dashboardRouter = Router();
@@ -21,7 +22,7 @@ dashboardRouter.get("/", async (req, res) => {
   const monthRow = await queryOne<{ status: string }>("SELECT status FROM roster_months WHERE month = ?", [today.slice(0, 7)]);
   const rosterVisible = manager || monthRow?.status === "published";
 
-  const [counts, production, trend, recentReports, recentErrors, todayShift, todayRoster] = await Promise.all([
+  const [counts, production, trend, recentReports, recentErrors, todayShift, todayRoster, reportQueue] = await Promise.all([
     queryOne<Record<string, number>>(
       `SELECT
          (SELECT COUNT(*) FROM employees WHERE is_active = 1) AS employees,
@@ -52,7 +53,7 @@ dashboardRouter.get("/", async (req, res) => {
       scoped([trendStart]),
     ),
     query(
-      `SELECT r.id, r.report_date AS reportDate, r.account, r.shift_code AS shiftCode,
+      `SELECT r.id, r.report_date AS reportDate, r.account, r.shift_code AS shiftCode, r.status,
               r.edr_drt + r.man_drt AS drt, r.edr_pmt + r.man_pmt AS pmt, e.name AS employeeName, e.employee_code AS employeeCode
          FROM daily_reports r JOIN employees e ON e.id = r.employee_id
         WHERE 1 = 1${scope("r")} ORDER BY r.report_date DESC, r.id DESC LIMIT 6`,
@@ -76,6 +77,7 @@ dashboardRouter.get("/", async (req, res) => {
           [today],
         )
       : Promise.resolve([]),
+    reportQueueCounts(req.user!),
   ]);
 
   // Group today's roster by shift code, in the order shifts are defined.
@@ -102,6 +104,9 @@ dashboardRouter.get("/", async (req, res) => {
       activeSessions: Number(counts?.activeSessions ?? 0),
       adhocHoursMonth: Math.round((Number(counts?.adhocMinutesMonth ?? 0) / 60) * 10) / 10,
       attendanceIssues: Number(counts?.attendanceIssues ?? 0),
+      // Daily reports waiting for this person to verify, and own reports sent back for correction.
+      reportsToVerify: reportQueue.toVerify,
+      reportsReturned: reportQueue.returned,
     },
     production: ACCOUNTS.map((account) => ({
       account,

@@ -20,7 +20,7 @@ and sends punches to the hosted app over HTTPS.
    - Database: `u123456789_infinity`
    - User: `u123456789_infinity`
    - Host: shown on the same page (usually `localhost`)
-2. Leave it empty. The app creates its tables, the admin account, the staff list and the roster on first start.
+2. Leave it empty. The app creates its tables, the admin and Team Lead accounts, the staff list and the roster on first start.
 
 > Want to move your existing local data instead? In XAMPP phpMyAdmin export `infinity_ops` (SQL), then in
 > Hostinger phpMyAdmin import it into the new database **before** the first deploy. The app then only adds
@@ -61,7 +61,7 @@ Copy the printed value. It goes into Hostinger (step 3) **and** the office agent
    | `DB_PASSWORD` | your database password |
    | `DB_SEED` | `staff` (admin + staff list + roster, no demo data) |
    | `SEED_ADMIN_PASSWORD` | first password for `ADMIN` (10+ chars, A-z, 0-9, symbol) |
-   | `SEED_STAFF_PASSWORD` | first password for all staff (same rules) |
+   | `SEED_STAFF_PASSWORD` | first password for the Team Lead (`TL`) and all staff (same rules) |
    | `BIOMETRIC_MODE` | `agent` |
    | `BIOMETRIC_AGENT_KEY` | the key from step 2 |
    | `BIOMETRIC_AUTO_SYNC_MINUTES` | `15` |
@@ -73,6 +73,7 @@ Copy the printed value. It goes into Hostinger (step 3) **and** the office agent
 
 5. Sign in as **ADMIN** with `SEED_ADMIN_PASSWORD`; you must choose a new password.
    Staff sign in with their employee ID and `SEED_STAFF_PASSWORD` and also set their own.
+   The Team Lead signs in as **TL** with `SEED_STAFF_PASSWORD`; daily reports wait under *Daily report → To verify*.
    After this first start you can delete `SEED_ADMIN_PASSWORD` / `SEED_STAFF_PASSWORD` from the environment variables.
 
 ### If the site does not open
@@ -119,6 +120,14 @@ Machine setup is the same as before: **Menu → Comm. → Ethernet** (fixed IP),
 
 Push to `main` on GitHub → in hPanel click **Redeploy** (or enable auto-deploy). New database migrations
 run automatically on start. Your data is kept.
+
+The build settings do not change when the code is reorganised: the root directory stays `./`, the build
+command `npm run build` and the entry file `server.cjs`.
+
+**Team Lead on a site that is already running:** starter accounts are only created on an empty database, so the
+`TL` account is not added by an update. Sign in as ADMIN → **Employees** → *Add employee* (or edit a person) →
+**Role: Team Lead**, with the same **Team** as the staff whose reports they verify. Reports filed before the
+update show as *Verified* ("Filed before TL verification was introduced").
 
 ## Security notes
 

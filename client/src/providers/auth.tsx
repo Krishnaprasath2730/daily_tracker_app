@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { REVIEWER_ROLES } from "@shared/constants";
 import { api, ApiError, onAuthProblem, setCsrfToken } from "@/lib/api";
 import type { User } from "@/lib/types";
 
@@ -8,6 +9,8 @@ type AuthState = {
   isLoading: boolean;
   isManager: boolean;
   isAdmin: boolean;
+  /** Admin, manager or Team Lead: can verify daily reports. */
+  isReviewer: boolean;
   login: (identifier: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -80,6 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading: me.isLoading,
       isManager: user?.role === "manager" || user?.role === "admin",
       isAdmin: user?.role === "admin",
+      isReviewer: Boolean(user && REVIEWER_ROLES.includes(user.role)),
       login,
       logout,
       refresh,

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, KeyRound, Lock, Pencil, Plus, Search, UserCheck, UserX } from "lucide-react";
 import { toast } from "sonner";
-import { ROLES, type Role } from "@shared/constants";
+import { ROLE_LABELS as ROLE_LABEL, ROLES, type Role } from "@shared/constants";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Panel, PanelHeader, StatusBadge } from "@/components/Workspace";
@@ -12,7 +12,6 @@ import { formatDateTime } from "@/lib/operations";
 import type { Employee } from "@/lib/types";
 import { useAuth } from "@/providers/auth";
 
-const ROLE_LABEL: Record<Role, string> = { admin: "Admin", manager: "Manager", employee: "Staff" };
 const blank = { employeeCode: "", biometricId: "", name: "", email: "", team: "Support", role: "employee" as Role };
 
 export default function Employees() {
@@ -142,7 +141,7 @@ export default function Employees() {
               <Field label="Full name"><input required minLength={2} maxLength={120} className="form-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
               <Field label="Email (optional)"><input type="email" maxLength={160} className="form-input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
               <Field label="Team"><input required minLength={2} maxLength={80} className="form-input" value={form.team} onChange={(e) => setForm({ ...form, team: e.target.value })} /></Field>
-              <Field label="Role"><select className="form-input" disabled={editing?.id === user!.id} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
+              <Field label="Role" hint={form.role === "tl" ? `Verifies the daily reports of staff in the ${form.team || "same"} team.` : undefined}><select className="form-input" disabled={editing?.id === user!.id} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#edf0f4] pt-4"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={create.isPending || update.isPending}>{editing ? "Save changes" : "Create employee"}</Button></div>
           </form>

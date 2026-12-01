@@ -6,7 +6,7 @@ const root = import.meta.dirname;
 export default defineConfig({
   resolve: {
     alias: {
-      "@": path.resolve(root, "src"),
+      "@": path.resolve(root, "client/src"),
       "@shared": path.resolve(root, "shared"),
     },
   },

@@ -16,7 +16,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": [
-        "./src/*"
+        "./client/src/*"
       ],
       "@shared/*": [
         "./shared/*"
@@ -36,7 +36,7 @@
     "noUncheckedSideEffectImports": true
   },
   "include": [
-    "src",
+    "client/src",
     "shared"
   ]
 }

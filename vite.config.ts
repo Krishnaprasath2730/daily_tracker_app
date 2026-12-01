@@ -6,10 +6,12 @@ const root = import.meta.dirname;
 const apiPort = process.env.PORT || "4000";
 
 export default defineConfig({
+  // The React app lives in client/ (index.html + src/). Config files stay in the project root.
+  root: path.resolve(root, "client"),
   plugins: [react()],
   resolve: {
     alias: {
-      "@": path.resolve(root, "./src"),
+      "@": path.resolve(root, "./client/src"),
       "@shared": path.resolve(root, "./shared"),
     },
   },

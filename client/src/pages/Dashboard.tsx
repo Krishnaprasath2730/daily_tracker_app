@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { ArrowRight, CalendarCheck2, CircleAlert, Clock3, FileCheck2, Fingerprint, Plus } from "lucide-react";
+import { ArrowRight, CalendarCheck2, CircleAlert, ClipboardCheck, Clock3, FileCheck2, Fingerprint, Plus, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel, PanelHeader, StatusBadge } from "@/components/Workspace";
 import { api } from "@/lib/api";
@@ -12,7 +12,7 @@ import { useAuth } from "@/providers/auth";
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, isManager } = useAuth();
+  const { user, isManager, isReviewer } = useAuth();
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => api.get<DashboardData>("/dashboard"),
@@ -110,7 +110,7 @@ export default function Dashboard() {
             {data.recentReports.length ? (
               <div className="overflow-x-auto">
                 <table className="data-table min-w-[680px]">
-                  <thead><tr><th>Employee</th><th>Date</th><th>Account</th><th>Shift</th><th className="text-right">DRT</th><th className="text-right">PMT</th></tr></thead>
+                  <thead><tr><th>Employee</th><th>Date</th><th>Account</th><th>Shift</th><th className="text-right">DRT</th><th className="text-right">PMT</th><th>Status</th></tr></thead>
                   <tbody>{data.recentReports.map((report) => (
                     <tr key={report.id}>
                       <td><div className="font-medium text-[#1d2939]">{report.employeeName}</div><div className="mt-0.5 font-mono text-[10px] text-[#667085]">{report.employeeCode}</div></td>
@@ -119,6 +119,7 @@ export default function Dashboard() {
                       <td><span className="font-mono font-medium text-[#0064e6]">{report.shiftCode}</span></td>
                       <td className="text-right font-mono">{report.drt}</td>
                       <td className="text-right font-mono">{report.pmt}</td>
+                      <td><StatusBadge status={report.status} /></td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -151,6 +152,8 @@ export default function Dashboard() {
           <Panel>
             <PanelHeader title="Action queue" description="Items that need attention" />
             <div className="divide-y divide-[#edf0f4]">
+              {isReviewer && <QueueItem icon={ClipboardCheck} tone="text-[#0064e6]" title="Reports to verify" note={data.stats.reportsToVerify ? `${data.stats.reportsToVerify} waiting for you` : "Nothing waiting"} onClick={() => navigate("/reports?view=review")} />}
+              {data.stats.reportsReturned > 0 && <QueueItem icon={Undo2} tone="text-[#b42318]" title="Reports returned to you" note={`${data.stats.reportsReturned} to correct and resubmit`} onClick={() => navigate("/reports?status=Returned")} />}
               <QueueItem icon={CalendarCheck2} tone="text-[#b76e00]" title="Leave requests" note={`${data.stats.pendingLeave} awaiting approval`} onClick={() => navigate("/leave")} />
               {isManager && <QueueItem icon={Fingerprint} tone="text-[#0064e6]" title="Punch matching" note={`${data.stats.attendanceIssues} record${data.stats.attendanceIssues === 1 ? "" : "s"} to review this week`} onClick={() => navigate("/attendance")} />}
               <QueueItem icon={CalendarCheck2} tone="text-[#0064e6]" title="Duty roster" note={isManager ? "Review shift coverage" : "See your upcoming shifts"} onClick={() => navigate("/roster")} />

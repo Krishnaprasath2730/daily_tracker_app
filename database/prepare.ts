@@ -4,7 +4,7 @@
  *
  *  - applies schema.sql (idempotent: CREATE TABLE IF NOT EXISTS)
  *  - runs pending migrations
- *  - on an empty database, creates the admin account and the staff list (+ optional demo activity)
+ *  - on an empty database, creates the admin and Team Lead accounts and the staff list (+ optional demo activity)
  *
  * schema.sql and seed-data.json are read from this file's folder. The production build copies
  * them next to the bundled server, so the same lookup works there.
@@ -30,6 +30,9 @@ type SeedData = {
   employees: { name: string; employeeId: string; team: string }[];
   roster: { employeeCode: string; dutyDate: string; shiftCode: string }[];
 };
+
+/** Employee ID of the ready-made Team Lead account created with the first accounts. */
+export const TEAM_LEAD_CODE = "TL";
 
 const readLocal = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 
@@ -68,6 +71,12 @@ async function seed(conn: Connection, options: PrepareOptions, log: (message: st
     "INSERT INTO employees (employee_code, name, email, team, role, password_hash, must_change_password) VALUES (?, ?, ?, ?, 'admin', ?, 1)",
     ["ADMIN", "System Administrator", "admin@infinity.local", "Management", adminHash],
   );
+  // A ready-made Team Lead account (like ADMIN) that verifies the daily reports of the Support team.
+  // Give the role to real people later under Employees → Edit → Role.
+  const [teamLead] = await conn.execute<ResultSetHeader>(
+    "INSERT INTO employees (employee_code, name, team, role, password_hash, must_change_password) VALUES (?, ?, ?, 'tl', ?, 1)",
+    [TEAM_LEAD_CODE, "Team Lead", data.employees[0]?.team ?? "Support", staffHash],
+  );
   for (const [index, employee] of data.employees.entries()) {
     // The first person in the list becomes the team manager.
     const role = index === 0 ? "manager" : "employee";
@@ -80,19 +89,19 @@ async function seed(conn: Connection, options: PrepareOptions, log: (message: st
     );
   }
 
-  const [rows] = await conn.query<RowDataPacket[]>("SELECT id, employee_code FROM employees WHERE employee_code <> 'ADMIN' ORDER BY id");
+  const [rows] = await conn.query<RowDataPacket[]>("SELECT id, employee_code FROM employees WHERE employee_code NOT IN ('ADMIN', ?) ORDER BY id", [TEAM_LEAD_CODE]);
   const ids = new Map(rows.map((row) => [row.employee_code as string, row.id as number]));
   for (const entry of data.roster) {
     const id = ids.get(entry.employeeCode);
     if (id) await conn.execute("INSERT IGNORE INTO roster_entries (employee_id, duty_date, shift_code) VALUES (?, ?, ?)", [id, entry.dutyDate, entry.shiftCode]);
   }
-  if (options.seed === "demo") await seedDemoActivity(conn, rows.map((row) => row.id as number));
+  if (options.seed === "demo") await seedDemoActivity(conn, rows.map((row) => row.id as number), teamLead.insertId);
 
-  log(`Created the admin account, ${data.employees.length} staff and ${data.roster.length} roster entries${options.seed === "demo" ? " with sample activity" : ""}.`);
-  log(`Sign in as ADMIN (SEED_ADMIN_PASSWORD) — manager ${data.employees[0].employeeId}, staff e.g. ${data.employees[1].employeeId} (SEED_STAFF_PASSWORD). Everyone must change the password at first sign-in.`);
+  log(`Created the admin and Team Lead accounts, ${data.employees.length} staff and ${data.roster.length} roster entries${options.seed === "demo" ? " with sample activity" : ""}.`);
+  log(`Sign in as ADMIN (SEED_ADMIN_PASSWORD) — Team Lead ${TEAM_LEAD_CODE}, manager ${data.employees[0].employeeId}, staff e.g. ${data.employees[1].employeeId} (SEED_STAFF_PASSWORD). Everyone must change the password at first sign-in.`);
 }
 
-async function seedDemoActivity(conn: Connection, staff: number[]) {
+async function seedDemoActivity(conn: Connection, staff: number[], teamLeadId: number) {
   const today = dateKey(new Date());
   const daysAgo = (n: number) => dateKey(new Date(Date.now() - n * 86400000));
   const accounts = ["GAI AIR IMPORT", "GAI AIR EXPORT", "GAI AIR OCEAN", "APEX", "LOGWIN OCEAN EXPORT", "LOGWIN AIR EXPORT", "BOLLORE AIR", "BOLLORE SEA"];
@@ -100,10 +109,15 @@ async function seedDemoActivity(conn: Connection, staff: number[]) {
   for (let day = 13; day >= 0; day -= 1) {
     for (let i = 0; i < 8; i += 1) {
       const v = (day * 7 + i * 13) % 17;
+      // The last two days are still waiting in the Team Lead's queue; one was sent back for correction.
+      const status = day > 1 ? "Verified" : day === 1 && i === 5 ? "Returned" : "Submitted";
+      const reviewed = status !== "Submitted";
       await conn.execute(
-        `INSERT IGNORE INTO daily_reports (employee_id, report_date, account, shift_code, edr_drt, edr_pmt, man_drt, man_pmt, delay_minutes, extended_minutes, notes, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [staff[i], daysAgo(day), accounts[i], ["1", "1A", "2", "1B"][i % 4], 30 + v * 2, 15 + v, 8 + (v % 6), 4 + (v % 5), i === 3 ? 12 : 0, i % 3 === 0 ? 30 : 0, "Shift production recorded in the operations portal.", staff[i]],
+        `INSERT IGNORE INTO daily_reports (employee_id, report_date, account, shift_code, edr_drt, edr_pmt, man_drt, man_pmt, delay_minutes, extended_minutes, notes,
+           status, reviewed_by, reviewed_at, review_note, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [staff[i], daysAgo(day), accounts[i], ["1", "1A", "2", "1B"][i % 4], 30 + v * 2, 15 + v, 8 + (v % 6), 4 + (v % 5), i === 3 ? 12 : 0, i % 3 === 0 ? 30 : 0, "Shift production recorded in the operations portal.",
+          status, reviewed ? teamLeadId : null, reviewed ? at(daysAgo(day), 20) : null, status === "Returned" ? "MAN PMT count does not match the account sheet. Please recheck and resubmit." : null, staff[i]],
       );
     }
   }
