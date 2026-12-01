@@ -1,4 +1,4 @@
-import type { Account, AttendanceStatus, ErrorStatus, LeaveStatus, LeaveType, Role, Severity, SwapStatus, PunchDirection } from "@shared/constants";
+import type { Account, AttendanceStatus, ErrorStatus, LeaveStatus, LeaveType, ReportStatus, Role, Severity, SwapStatus, PunchDirection } from "@shared/constants";
 import type { LeaveSpan } from "@shared/roster";
 
 // Date-time values arrive from the API as ISO strings; DATE values as "YYYY-MM-DD".
@@ -41,10 +41,21 @@ export type DailyReport = {
   delayMinutes: number;
   extendedMinutes: number;
   notes: string | null;
+  /** Submitted = waiting for the Team Lead, Returned = sent back with reviewNote. */
+  status: ReportStatus;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  reviewedByName: string | null;
+  employeeTeam: string;
+  /** Decided by the server for the signed-in person. */
+  canEdit: boolean;
+  canReview: boolean;
   createdBy: number | null;
   createdAt: string;
   updatedAt: string;
 };
+
+export type ReportSummary = { toVerify: number; returned: number };
 
 export type ErrorReport = {
   id: number;
@@ -144,10 +155,12 @@ export type Dashboard = {
     activeSessions: number;
     adhocHoursMonth: number;
     attendanceIssues: number;
+    reportsToVerify: number;
+    reportsReturned: number;
   };
   production: { account: Account; drt: number; pmt: number }[];
   trend: { date: string; total: number }[];
-  recentReports: { id: number; reportDate: string; account: string; shiftCode: string; drt: number; pmt: number; employeeName: string; employeeCode: string }[];
+  recentReports: { id: number; reportDate: string; account: string; shiftCode: string; status: ReportStatus; drt: number; pmt: number; employeeName: string; employeeCode: string }[];
   recentErrors: { id: number; errorType: string; description: string; status: ErrorStatus; severity: Severity; employeeName: string }[];
 };
 

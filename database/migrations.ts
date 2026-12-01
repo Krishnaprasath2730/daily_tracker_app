@@ -180,6 +180,28 @@ export const MIGRATIONS: Migration[] = [
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
+  {
+    id: "2026-12-01-04-report-verification",
+    description: "Team Lead role; daily reports are verified (or returned for correction) by the TL",
+    up: async ({ sql, addColumn, addIndex, columnExists, foreignKeyExists }) => {
+      await sql("ALTER TABLE employees MODIFY role ENUM('admin','manager','tl','employee') NOT NULL DEFAULT 'employee'");
+
+      const upgrading = !(await columnExists("daily_reports", "status"));
+      await addColumn("daily_reports", "status", "ENUM('Submitted','Verified','Returned') NOT NULL DEFAULT 'Submitted' AFTER notes");
+      await addColumn("daily_reports", "reviewed_by", "INT UNSIGNED NULL AFTER status");
+      await addColumn("daily_reports", "reviewed_at", "DATETIME NULL AFTER reviewed_by");
+      await addColumn("daily_reports", "review_note", "VARCHAR(500) NULL AFTER reviewed_at");
+      await addIndex("daily_reports", "idx_daily_report_status", "KEY idx_daily_report_status (status)");
+      if (!(await foreignKeyExists("daily_reports", "fk_daily_report_reviewer"))) {
+        await sql("ALTER TABLE daily_reports ADD CONSTRAINT fk_daily_report_reviewer FOREIGN KEY (reviewed_by) REFERENCES employees (id) ON DELETE SET NULL");
+      }
+      // Reports filed before this change were never part of the flow: accept them as they are,
+      // so the TL's queue starts empty instead of holding every old report.
+      if (upgrading) {
+        await sql("UPDATE daily_reports SET status = 'Verified', review_note = 'Filed before TL verification was introduced', updated_at = updated_at");
+      }
+    },
+  },
 ];
 
 export const LATEST_MIGRATION = MIGRATIONS[MIGRATIONS.length - 1].id;

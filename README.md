@@ -1,6 +1,6 @@
 # Infinity Operations Portal
 
-Internal web app for Infinity Solutions support/operations staff: daily production reports, error reports, duty roster, ad-hoc time tracking, leave applications and biometric punch matching.
+Internal web app for Infinity Solutions support/operations staff: daily production reports (submitted by staff, verified by the Team Lead), error reports, duty roster, ad-hoc time tracking, leave applications and biometric punch matching.
 
 **Stack:** React 19 + TypeScript + Vite + Tailwind (client) · Node.js + Express 5 + TypeScript (API) · MySQL / MariaDB via XAMPP (database). No Docker.
 
@@ -8,7 +8,7 @@ Internal web app for Infinity Solutions support/operations staff: daily producti
 
 ## Hosting
 
-To put the app online on Hostinger (Node.js Web App + MySQL + office sync agent for the fingerprint machine), follow **[DEPLOY-HOSTINGER.md](DEPLOY-HOSTINGER.md)**.
+To put the app online on Hostinger (Node.js Web App + MySQL + office sync agent for the fingerprint machine), follow **[docs/DEPLOY-HOSTINGER.md](docs/DEPLOY-HOSTINGER.md)**.
 
 ## 1. Requirements
 
@@ -31,10 +31,14 @@ In `.env`, set `SEED_ADMIN_PASSWORD` and `SEED_STAFF_PASSWORD` before running `d
 | Sign in as | Employee ID | Password |
 |---|---|---|
 | Administrator | `ADMIN` | `SEED_ADMIN_PASSWORD` |
+| Team Lead | `TL` | `SEED_STAFF_PASSWORD` |
 | Manager | `IS/2026/1033` | `SEED_STAFF_PASSWORD` |
 | Staff | `IS/2026/1083`, `IS/2026/1090`, … | `SEED_STAFF_PASSWORD` |
 
 Everyone must choose a new password at first sign-in.
+
+These accounts are created only on an empty database. On a database that already has users, add a Team Lead
+under **Employees → Add employee → Role: Team Lead** (or edit an existing person and change the role).
 
 `npm run db:reset` drops and recreates the database. **It deletes all data.**
 
@@ -52,17 +56,38 @@ Everyone must choose a new password at first sign-in.
 
 ## 4. Roles
 
-| Feature | Staff | Manager | Admin |
-|---|---|---|---|
-| Dashboard | Own figures | Team figures | Team figures |
-| Daily reports | Own; edit within 24h; last 7 days | All, any time | All |
-| Error reports | Own / self-reported; view status | All; change status | All |
-| Leave | Apply, cancel own pending | Approve/reject (not own) → roster auto-updated | All, incl. own |
-| Duty roster | View published months, "My shifts", request swaps | Bulk edit grid, weekly patterns, copy month, staffing rules, publish, approve swaps | Same |
-| Ad-hoc timer | Own start/end | End anyone's session | Same |
-| Punch matching (CSV import, match) | — | ✔ | ✔ |
-| Employees (create, roles, reset password, deactivate, unlock) | — | — | ✔ |
-| Audit log | — | — | ✔ |
+| Feature | Staff | Team Lead | Manager | Admin |
+|---|---|---|---|---|
+| Dashboard | Own figures | Own figures + reports to verify | Team figures | Team figures |
+| Daily reports — file | Own; last 7 days | Own; last 7 days | For anyone, any date | For anyone |
+| Daily reports — see | Own | Own + staff of their team | All | All |
+| Daily reports — verify / return | — | Staff of their team | Everyone except own | Everyone |
+| Daily reports — edit / delete | Own, until verified (see below) | Own, until verified | All, any time | All |
+| Error reports | Own / self-reported; view status | Same as staff | All; change status | All |
+| Leave | Apply, cancel own pending | Same as staff | Approve/reject (not own) → roster auto-updated | All, incl. own |
+| Duty roster | View published months, "My shifts", request swaps | Same as staff | Bulk edit grid, weekly patterns, copy month, staffing rules, publish, approve swaps | Same |
+| Ad-hoc timer | Own start/end | Same as staff | End anyone's session | Same |
+| Punch matching (CSV import, match) | — | — | ✔ | ✔ |
+| Employees (create, roles, reset password, deactivate, unlock) | — | — | — | ✔ |
+| Audit log | — | — | — | ✔ |
+
+### Daily report: send → verify
+
+```
+Staff submits ──► Submitted ──► Team Lead verifies ───────────► Verified  (locked for the staff member)
+                      ▲     └─► Team Lead returns with a note ─► Returned
+                      └──────────── staff corrects and saves ◄──────┘
+```
+
+- **Staff** file the report; it shows as *Submitted* ("waiting for verification"). They can still change it for 24 hours.
+- **Team Lead** opens **Daily report → To verify** (the count is shown in the menu and on the dashboard) and clicks
+  **Verify**, or **Return** with a note saying what to correct. A Team Lead verifies the staff whose **Team** is the
+  same as their own (set under Employees), and cannot change the numbers themselves.
+- A **returned** report appears to the staff member with the note; saving the correction sends it back to the queue.
+- A **verified** report is locked for the staff member. The Team Lead (or a manager) can return it again if needed.
+- Nobody verifies their own report except an admin: a Team Lead's or manager's own report goes to a manager / admin.
+- Reports filed before this feature are marked *Verified* with the note "Filed before TL verification was introduced".
+- Every verify / return / resubmit is written to the audit log.
 
 ## 5. Security
 
@@ -70,7 +95,7 @@ Everyone must choose a new password at first sign-in.
 - **Sessions:** random 256-bit token in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` + `__Host-` prefix on HTTPS). Only a SHA-256 hash is stored in the database. Absolute timeout (`SESSION_TTL_HOURS`) and idle timeout (`SESSION_IDLE_MINUTES`). Logout revokes the session server-side.
 - **CSRF:** SameSite cookie plus a per-session token required in the `X-CSRF-Token` header for every POST/PUT/PATCH/DELETE.
 - **Brute force:** account lock after `LOGIN_MAX_ATTEMPTS` failures for `LOGIN_LOCK_MINUTES`; login rate limit per IP; generic error message; constant-time checks for unknown users.
-- **Authorisation:** role checks on every route on the server (the UI hiding buttons is only cosmetic). Staff can only read and change their own records.
+- **Authorisation:** role checks on every route on the server (the UI hiding buttons is only cosmetic). Staff can only read and change their own records; a Team Lead additionally sees and verifies the reports of staff in their team.
 - **Input:** every request body and query string is validated with Zod; all SQL uses parameterised queries (`mysql2` prepared statements); `LIKE` wildcards escaped; 1 MB body limit.
 - **Headers:** Helmet with strict Content-Security-Policy, `frame-ancestors 'none'`, no `X-Powered-By`, `Cache-Control: no-store` on API responses, HSTS when on HTTPS.
 - **CORS:** only origins in `CORS_ORIGINS`.
@@ -90,18 +115,29 @@ Everyone must choose a new password at first sign-in.
 ## 6. Project layout
 
 ```
+client/            React app (browser)
+  index.html
+  src/
+    pages/         one file per screen (Dashboard, DailyReports, DutyRoster, Leave, …)
+    components/    shared layout pieces, roster grid, ui/ (shadcn components)
+    hooks/         data + mutation helpers
+    lib/           API client, types, formatting
+    providers/     signed-in user (auth)
 server/            Express API
   app.ts           middleware + route wiring
   index.ts         start-up, graceful shutdown
   config/env.ts    validated environment variables
   db/pool.ts       MySQL pool + query helpers + transactions
   middleware/      auth, CSRF, security headers, rate limits, errors
-  routes/          auth, employees, reports, errors, leave, roster, adhoc, attendance, dashboard, audit
-  services/        sessions/passwords, audit log, attendance matching
-src/               React app (pages, components, API client, auth provider)
-shared/            constants used by both client and server
-database/          schema.sql, setup/seed script, seed data, DB user script
-tests/             Vitest unit + API security tests
+  routes/          auth, employees, reports, errors, leave, roster, adhoc, attendance, biometric, agent, dashboard, audit
+  services/        sessions/passwords, audit log, report verification rules, attendance matching, biometric machines
+shared/            constants and roster rules used by both client and server
+database/          schema.sql, migrations, setup/seed script, seed data, DB user script
+agent/             office sync agent for the fingerprint machine (runs on an office PC)
+tests/             Vitest unit tests + API tests (security, report send → verify flow)
+docs/              DEPLOY-HOSTINGER.md
+server.cjs         production entry file (Hostinger starts this; it loads dist/server)
+*.config.*         Vite, Vitest, Tailwind, PostCSS, ESLint, TypeScript — kept in the root where the tools look for them
 ```
 
 ## 7. Duty roster

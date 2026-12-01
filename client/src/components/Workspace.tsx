@@ -57,6 +57,9 @@ export function StatusBadge({ status }: { status: string }) {
   const style =
     {
       Approved: "bg-[#ecf8f1] text-[#157347]",
+      Verified: "bg-[#ecf8f1] text-[#157347]",
+      Submitted: "bg-[#eef4ff] text-[#175cd3]",
+      Returned: "bg-[#fff0ee] text-[#b42318]",
       Matched: "bg-[#ecf8f1] text-[#157347]",
       Resolved: "bg-[#ecf8f1] text-[#157347]",
       Pending: "bg-[#fff5df] text-[#946200]",

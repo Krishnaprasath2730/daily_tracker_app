@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS employees (
   name                   VARCHAR(120) NOT NULL,
   email                  VARCHAR(160) NULL,
   team                   VARCHAR(80)  NOT NULL DEFAULT 'Support',
-  role                   ENUM('admin','manager','employee') NOT NULL DEFAULT 'employee',
+  role                   ENUM('admin','manager','tl','employee') NOT NULL DEFAULT 'employee',
   password_hash          VARCHAR(255) NOT NULL,
   must_change_password   TINYINT(1)   NOT NULL DEFAULT 1,
   is_active              TINYINT(1)   NOT NULL DEFAULT 1,
@@ -60,14 +60,21 @@ CREATE TABLE IF NOT EXISTS daily_reports (
   delay_minutes     INT UNSIGNED NOT NULL DEFAULT 0,
   extended_minutes  INT UNSIGNED NOT NULL DEFAULT 0,
   notes             TEXT         NULL,
+  -- Submitted = sent, waiting for the TL. Returned = sent back with review_note for correction.
+  status            ENUM('Submitted','Verified','Returned') NOT NULL DEFAULT 'Submitted',
+  reviewed_by       INT UNSIGNED NULL,
+  reviewed_at       DATETIME     NULL,
+  review_note       VARCHAR(500) NULL,
   created_by        INT UNSIGNED NULL,
   created_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uq_daily_report (employee_id, report_date, account, shift_code),
   KEY idx_daily_report_date (report_date),
+  KEY idx_daily_report_status (status),
   CONSTRAINT fk_daily_report_employee FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE CASCADE,
-  CONSTRAINT fk_daily_report_creator  FOREIGN KEY (created_by)  REFERENCES employees (id) ON DELETE SET NULL
+  CONSTRAINT fk_daily_report_creator  FOREIGN KEY (created_by)  REFERENCES employees (id) ON DELETE SET NULL,
+  CONSTRAINT fk_daily_report_reviewer FOREIGN KEY (reviewed_by) REFERENCES employees (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS error_reports (

@@ -25,8 +25,18 @@ export const WORK_SHIFT_CODES = SHIFT_DEFS.filter((def) => def.kind === "work").
 export const SWAP_STATUSES = ["Pending", "Accepted", "Approved", "Declined", "Rejected", "Cancelled"] as const;
 export type SwapStatus = (typeof SWAP_STATUSES)[number];
 
-export const ROLES = ["admin", "manager", "employee"] as const;
+/** tl = Team Lead: works like staff, and also verifies the daily reports of staff in their own team. */
+export const ROLES = ["admin", "manager", "tl", "employee"] as const;
 export type Role = (typeof ROLES)[number];
+export const ROLE_LABELS: Record<Role, string> = { admin: "Administrator", manager: "Manager", tl: "Team Lead", employee: "Staff" };
+/** Roles that can verify daily reports. */
+export const REVIEWER_ROLES: readonly Role[] = ["admin", "manager", "tl"];
+
+/** Daily report flow: staff submits → TL verifies, or returns it with a note → staff corrects and resubmits. */
+export const REPORT_STATUSES = ["Submitted", "Verified", "Returned"] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+/** How long the person who filed a report may still change it while it waits for verification. */
+export const REPORT_EDIT_HOURS = 24;
 
 export const ERROR_TYPES = ["Documentation", "Data entry", "Process delay", "System issue", "Compliance", "Other"] as const;
 export const SEVERITIES = ["Low", "Medium", "High", "Critical"] as const;

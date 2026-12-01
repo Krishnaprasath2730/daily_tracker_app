@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import {
   BarChart3,
@@ -20,7 +21,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { Toaster } from "sonner";
-import type { Role } from "@shared/constants";
+import { ROLE_LABELS as ROLE_LABEL, type Role } from "@shared/constants";
 import { Brand } from "@/components/Brand";
 import { LoadingState } from "@/components/Workspace";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { api } from "@/lib/api";
 import { initials } from "@/lib/operations";
+import type { ReportSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth";
 import ChangePassword from "@/pages/ChangePassword";
@@ -67,7 +70,6 @@ const NAVIGATION: NavItem[] = [
   { to: "/audit", label: "Audit log", icon: ScrollText, group: "Administration", roles: ["admin"] },
 ];
 const GROUPS = ["Workspace", "Operations", "Time & people", "Administration"];
-const ROLE_LABEL: Record<Role, string> = { admin: "Administrator", manager: "Manager", employee: "Staff" };
 
 export default function App() {
   const { user, isLoading } = useAuth();
@@ -130,6 +132,9 @@ function Shell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const items = NAVIGATION.filter((item) => !item.roles || (user && item.roles.includes(user.role)));
   const current = items.find((item) => (item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)));
+  // Daily reports that need this person: waiting to be verified, or returned to them for correction.
+  const reportQueue = useQuery({ queryKey: ["reports", "summary"], queryFn: () => api.get<ReportSummary>("/reports/summary"), refetchInterval: 60_000 });
+  const badges: Record<string, number> = { "/reports": (reportQueue.data?.toVerify ?? 0) + (reportQueue.data?.returned ?? 0) };
 
   async function signOut() {
     await logout();
@@ -161,7 +166,9 @@ function Shell({ children }: { children: ReactNode }) {
                         <>
                           <Icon className={cn("h-[17px] w-[17px]", isActive ? "text-[#0064e6]" : "text-[#7c8a9c]")} />
                           <span>{item.label}</span>
-                          {isActive && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#0064e6]" />}
+                          {badges[item.to] ? (
+                            <span className="ml-auto rounded-full bg-[#0064e6] px-1.5 py-0.5 font-mono text-[10px] font-semibold leading-none text-white" aria-label={`${badges[item.to]} need your attention`}>{badges[item.to]}</span>
+                          ) : isActive && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-[#0064e6]" />}
                         </>
                       )}
                     </NavLink>
