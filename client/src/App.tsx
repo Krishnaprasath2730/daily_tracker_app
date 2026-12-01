@@ -137,8 +137,13 @@ function Shell({ children }: { children: ReactNode }) {
   const badges: Record<string, number> = { "/reports": (reportQueue.data?.toVerify ?? 0) + (reportQueue.data?.returned ?? 0) };
 
   async function signOut() {
-    await logout();
-    navigate("/login", { replace: true });
+    try {
+      await logout();
+    } catch {
+      // The server could not be reached; this browser is signed out anyway.
+    } finally {
+      navigate("/login", { replace: true });
+    }
   }
 
   const navContent = (mobile = false) => (

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, type ReactN
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { REVIEWER_ROLES } from "@shared/constants";
 import { api, ApiError, onAuthProblem, setCsrfToken } from "@/lib/api";
+import { forgetSession, ME_KEY } from "@/lib/session-cache";
 import type { User } from "@/lib/types";
 
 type AuthState = {
@@ -17,7 +18,6 @@ type AuthState = {
 };
 
 const AuthContext = createContext<AuthState | null>(null);
-const ME_KEY = ["auth", "me"];
 
 async function fetchMe(): Promise<User | null> {
   try {
@@ -46,8 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () =>
       onAuthProblem((error) => {
         if (error.status === 401) {
-          queryClient.setQueryData(ME_KEY, null);
-          queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "auth" });
+          forgetSession(queryClient);
         } else {
           void refresh();
         }
@@ -70,9 +69,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.post("/auth/logout");
     } finally {
+      // Even if the request failed (offline, session already gone), this browser is signed out.
       setCsrfToken(null);
-      queryClient.clear();
-      queryClient.setQueryData(ME_KEY, null);
+      forgetSession(queryClient);
     }
   }, [queryClient]);
 
