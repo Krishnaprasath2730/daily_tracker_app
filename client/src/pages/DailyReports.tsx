@@ -1,3 +1,5 @@
+import {shiftTiming} from "@shared/reportTime";
+import {useAccounts} from "@/hooks/use-data";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -9,13 +11,14 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ConfirmButton, EmptyState, ErrorState, Field, LoadingState, PageHeader, Panel, PanelHeader, StatusBadge } from "@/components/Workspace";
 import { useApiMutation, useEmployees } from "@/hooks/use-data";
 import { useDebounced } from "@/hooks/use-debounced";
-import { api } from "@/lib/api";
-import { ACCOUNTS, SHIFTS, WORK_SHIFT_CODES, downloadCsv, formatDate, formatDateTime, todayInput } from "@/lib/operations";
+import { api, exportData } from "@/lib/api";
+import { SHIFTS, WORK_SHIFT_CODES, formatDate, todayInput, saveWorkbook } from "@/lib/operations";
 import type { DailyReport, ReportSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth";
 
 type FormState = {
+  shiftIn:string; shiftOut:string; supportEdrDrt:number; supportEdrPmt:number; supportManDrt:number; supportManPmt:number; amendment:number; proceeds:number; checkingCount:number;
   employeeId: number;
   reportDate: string;
   account: Account;
@@ -32,8 +35,8 @@ type FormState = {
 const blankForm = (employeeId: number): FormState => ({
   employeeId,
   reportDate: todayInput(),
-  account: ACCOUNTS[0],
-  shiftCode: "1",
+  account: "",
+  shiftCode: "1", shiftIn:"", shiftOut:"", supportEdrDrt:0, supportEdrPmt:0, supportManDrt:0, supportManPmt:0, amendment:0, proceeds:0, checkingCount:0,
   edrDrt: 0,
   edrPmt: 0,
   manDrt: 0,
@@ -64,6 +67,10 @@ export default function DailyReports() {
   const [returning, setReturning] = useState<DailyReport | null>(null);
   const [returnNote, setReturnNote] = useState("");
   const debouncedSearch = useDebounced(search, 300);
+  const [team,setTeam]=useState(user!.team);
+  const master=useAccounts();
+  const accounts=master.data?.filter(a=>a.active).map(a=>a.name)??[];
+  const timing=shiftTiming(form);
   const employees = useEmployees();
   const reviewing = isReviewer && inbox;
 
@@ -114,18 +121,20 @@ export default function DailyReports() {
   );
 
   function startNew() {
+    setTeam(user!.team);
     setEditing(null);
     setForm(blankForm(user!.id));
     setOpen(true);
   }
 
   function startEdit(report: DailyReport) {
+    setTeam(report.employeeTeam);
     setEditing(report);
     setForm({
       employeeId: report.employeeId,
       reportDate: report.reportDate,
       account: report.account,
-      shiftCode: report.shiftCode,
+      shiftCode: report.shiftCode, shiftIn:report.shiftIn??"", shiftOut:report.shiftOut??"", supportEdrDrt:report.supportEdrDrt, supportEdrPmt:report.supportEdrPmt, supportManDrt:report.supportManDrt, supportManPmt:report.supportManPmt, amendment:report.amendment, proceeds:report.proceeds, checkingCount:report.checkingCount,
       edrDrt: report.edrDrt,
       edrPmt: report.edrPmt,
       manDrt: report.manDrt,
@@ -156,13 +165,13 @@ export default function DailyReports() {
     review.mutate({ id: returning.id, decision: "return", note: returnNote.trim() }, { onSuccess: () => setReturning(null) });
   }
 
-  function exportRows() {
-    downloadCsv(
-      `infinity-daily-reports-${todayInput()}.csv`,
-      ["Employee", "Employee ID", "Date", "Account", "Shift", "EDR DRT", "EDR PMT", "MAN DRT", "MAN PMT", "Delay minutes", "Extended minutes", "Notes", "Status", "Reviewed by", "Reviewed at", "Review note"],
-      rows.map((r) => [r.employeeName, r.employeeCode, r.reportDate, r.account, r.shiftCode, r.edrDrt, r.edrPmt, r.manDrt, r.manPmt, r.delayMinutes, r.extendedMinutes, r.notes, r.status, r.reviewedByName, r.reviewedAt ? formatDateTime(r.reviewedAt) : "", r.reviewNote]),
-    );
-    toast.success("CSV export downloaded");
+  const [exporting,setExporting]=useState(false);
+  async function exportRows() {
+    setExporting(true);
+    try {
+      const {dailyWorkbook}=await import("@/lib/workbooks");
+      await saveWorkbook(dailyWorkbook(await exportData<DailyReport>("/reports",filters)), "Daily Report");
+    } catch {toast.error("Excel export failed");}finally{setExporting(false)}
   }
 
   const hasFilters = Boolean(search || account || from || to || employeeFilter || (!reviewing && status));
@@ -185,7 +194,7 @@ export default function DailyReports() {
             ? "Staff submit EDR and MAN production by account and shift. Verify each report, or return it with a note for correction."
             : "Submit your EDR and MAN production by account and shift. Your Team Lead verifies each report, or returns it with a note."
         }
-        actions={<><Button variant="outline" onClick={exportRows} disabled={!rows.length}><Download className="h-4 w-4" /> Export CSV</Button><Button onClick={startNew}><Plus className="h-4 w-4" /> New report</Button></>}
+        actions={<><Button variant="outline" onClick={exportRows} disabled={exporting || !rows.length}><Download className="h-4 w-4" /> {exporting?"Exporting…":"Export Excel"}</Button><Button onClick={startNew}><Plus className="h-4 w-4" /> New report</Button></>}
       />
 
       {returnedToMe > 0 && (
@@ -227,7 +236,7 @@ export default function DailyReports() {
                   {REPORT_STATUSES.map((item) => <option key={item}>{item}</option>)}
                 </select>
               )}
-              <select aria-label="Filter by account" className="form-input h-10 w-44" value={account} onChange={(e) => setAccount(e.target.value)}><option value="">All accounts</option>{ACCOUNTS.map((item) => <option key={item}>{item}</option>)}</select>
+              <select aria-label="Filter by account" className="form-input h-10 w-44" value={account} onChange={(e) => setAccount(e.target.value)}><option value="">All accounts</option>{(master.data??[]).map(({name:item}) => <option key={item}>{item}</option>)}</select>
               <input aria-label="From date" type="date" className="form-input h-10 w-36" value={from} onChange={(e) => setFrom(e.target.value)} />
               <input aria-label="To date" type="date" className="form-input h-10 w-36" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
               {hasFilters && <Button variant="ghost" className="h-10" onClick={clearFilters}>Clear</Button>}
@@ -286,14 +295,15 @@ export default function DailyReports() {
               </div>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Employee">
+              <Field label="Team"><select className="form-input" disabled={!isManager} value={team} onChange={e=>{setTeam(e.target.value);setForm({...form,employeeId:0})}}>{[...new Set([team,...(employees.data??[]).map(m=>m.team)])].sort().map(t=><option key={t}>{t}</option>)}</select></Field>
+              <Field label="Employee name / ID">
                 {isManager ? (
-                  <select required className="form-input" value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: Number(e.target.value) })}>{employees.data?.map((e) => <option value={e.id} key={e.id}>{e.name} · {e.employeeCode}</option>)}</select>
+                  <select required className="form-input" value={form.employeeId||""} onChange={(e) => setForm({ ...form, employeeId: Number(e.target.value) })}><option value="">Select employee</option>{employees.data?.filter(m=>m.team===team).map((e) => <option value={e.id} key={e.id}>{e.name} · {e.employeeCode}</option>)}</select>
                 ) : <input className="form-input bg-[#f8fafc]" disabled value={`${user!.name} · ${user!.employeeCode}`} />}
               </Field>
               <Field label="Report date"><input required type="date" className="form-input" max={isManager ? undefined : todayInput()} value={form.reportDate} onChange={(e) => setForm({ ...form, reportDate: e.target.value })} /></Field>
-              <Field label="Account"><select className="form-input" value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value as Account })}>{ACCOUNTS.map((item) => <option key={item}>{item}</option>)}</select></Field>
-              <Field label="Shift"><select className="form-input" value={form.shiftCode} onChange={(e) => setForm({ ...form, shiftCode: e.target.value })}>{WORK_SHIFT_CODES.map((code) => <option value={code} key={code}>{code} · {SHIFTS[code]}</option>)}</select></Field>
+              <Field label="Account"><select required className="form-input" value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value as Account })}><option value="">Select account</option>{accounts.map((item) => <option key={item}>{item}</option>)}</select></Field>
+              <Field label="Shift code"><select className="form-input" value={form.shiftCode} onChange={(e) => setForm({ ...form, shiftCode: e.target.value })}>{WORK_SHIFT_CODES.map((code) => <option value={code} key={code}>{code} · {SHIFTS[code]}</option>)}</select></Field>
             </div>
             <div className="rounded-lg border border-[#e4e9f0] bg-[#f8fafc] p-4">
               <div className="mb-4 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[#667085]">Production count</div>
@@ -306,13 +316,23 @@ export default function DailyReports() {
               </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
+              {(["shiftIn","shiftOut"] as const).map(k=><Field key={k} label={k==="shiftIn"?"Shift in":"Shift out"}><input type="time" required={Boolean(form.shiftIn||form.shiftOut)} className="form-input" value={form[k]} onChange={e=>setForm({...form,[k]:e.target.value})}/></Field>)}
               {NUMBER_FIELDS.slice(4).map((key) => (
-                <Field key={key} label={key === "delayMinutes" ? "Delay duration (minutes)" : "Extended hours (minutes)"}>
-                  <NumberInput value={form[key]} max={1440} onChange={(value) => setForm({ ...form, [key]: value })} />
+                <Field key={key} label={key === "delayMinutes" ? "Late login (minutes)" : "Extended hours (minutes)"}>
+                  {timing?<input className="form-input" readOnly value={key==="delayMinutes"?timing.delayMinutes:timing.extendedMinutes}/>:<NumberInput value={form[key]} max={1440} onChange={(value) => setForm({ ...form, [key]: value })} />}
                 </Field>
               ))}
             </div>
-            <Field label="Shift notes (optional)"><textarea className="form-input" maxLength={2000} placeholder="Handover notes, exceptions, or production context" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+            <p className="text-sm">Total working hours · {timing?Math.floor(timing.worked/60)+":"+String(timing.worked%60).padStart(2,"0"):"—"} · Total PMT {form.edrPmt+form.manPmt} · Total DRT {form.edrDrt+form.manDrt}</p>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+             {([["amendment","Amendment"],["proceeds","Proceeds"],["checkingCount","Checking count"]] as const).map(([key,label])=><Field key={key} label={label}><NumberInput max={100000} value={form[key]} onChange={v=>setForm({...form,[key]:v})}/></Field>)}
+            </div>
+            <p className="text-sm">Total support · {form.supportEdrDrt+form.supportEdrPmt+form.supportManDrt+form.supportManPmt}</p>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {([["supportEdrDrt","EDR DRT"],["supportEdrPmt","EDR PMT"],["supportManDrt","MAN DRT"],["supportManPmt","MAN PMT"]] as const).map(([key,label])=><Field key={key} label={label}><NumberInput max={100000} value={form[key]} onChange={v=>setForm({...form,[key]:v})}/></Field>)}
+            </div>
+            {master.error && <p role="alert">{master.error.message}</p>}
+            <Field label="Remarks"><textarea className="form-input" maxLength={2000} placeholder="Handover notes, exceptions, or production context" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
             <div className="flex justify-end gap-2 border-t border-[#edf0f4] pt-4"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : resubmitting ? "Resubmit for verification" : editing ? "Save changes" : "Submit report"}</Button></div>
           </form>
         </DialogContent>

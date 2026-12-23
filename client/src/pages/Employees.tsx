@@ -1,3 +1,4 @@
+import { useAccounts } from "@/hooks/use-data";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, KeyRound, Lock, Pencil, Plus, Search, UserCheck, UserX } from "lucide-react";
@@ -12,7 +13,7 @@ import { formatDateTime } from "@/lib/operations";
 import type { Employee } from "@/lib/types";
 import { useAuth } from "@/providers/auth";
 
-const blank = { employeeCode: "", biometricId: "", name: "", email: "", team: "Support", role: "employee" as Role };
+const blank = { employeeCode: "", biometricId: "", name: "", email: "", team: "Support", isQc:false, role: "employee" as Role };
 
 export default function Employees() {
   const { user } = useAuth();
@@ -23,6 +24,9 @@ export default function Employees() {
   const [form, setForm] = useState(blank);
   const [secret, setSecret] = useState<{ name: string; password: string } | null>(null);
 
+  const accounts=useAccounts();
+  const [account,setAccount]=useState("");
+  const saveAccount=useApiMutation((body:{name:string;active:boolean})=>api.post("/accounts",body),{invalidate:["accounts"],success:"Account master updated"});
   const employees = useQuery({ queryKey: ["employees", "admin", showInactive], queryFn: () => api.get<Employee[]>("/employees", { includeInactive: showInactive }) });
   const create = useApiMutation((body: typeof form) => api.post<{ id: number; temporaryPassword?: string }>("/employees", { ...body, email: body.email || undefined, biometricId: body.biometricId || undefined }), {
     invalidate: ["employees"],
@@ -50,14 +54,14 @@ export default function Employees() {
 
   function openEdit(employee: Employee) {
     setEditing(employee);
-    setForm({ employeeCode: employee.employeeCode, biometricId: employee.biometricId ?? "", name: employee.name, email: employee.email ?? "", team: employee.team, role: employee.role });
+    setForm({ employeeCode: employee.employeeCode, biometricId: employee.biometricId ?? "", name: employee.name, email: employee.email ?? "", team: employee.team, isQc:Boolean(employee.isQc), role: employee.role });
     setOpen(true);
   }
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
     if (editing) {
-      update.mutate({ id: editing.id, body: { name: form.name, email: form.email || null, team: form.team, role: form.role, biometricId: form.biometricId || null } }, { onSuccess: () => setOpen(false) });
+      update.mutate({ id: editing.id, body: { name: form.name, email: form.email || null, team: form.team, isQc:form.isQc, role: form.role, biometricId: form.biometricId || null } }, { onSuccess: () => setOpen(false) });
     } else {
       create.mutate(form, {
         onSuccess: (result) => {
@@ -83,6 +87,19 @@ export default function Employees() {
   return (
     <div>
       <PageHeader eyebrow="Administration" title="Employees" description="Create staff accounts, assign roles, reset passwords and deactivate leavers. Every change is recorded in the audit log." actions={<Button onClick={openNew}><Plus className="h-4 w-4" /> Add employee</Button>} />
+      <details className="mb-5 rounded-xl border bg-white p-4 text-sm">
+        <summary className="cursor-pointer font-semibold">Master data · Teams, QC and accounts</summary>
+        <p className="my-3">Add or edit employees below to create a team, assign members and select QC incharges. Active team members are available as declarants.</p>
+        <form className="flex gap-2" onSubmit={e=>{e.preventDefault();saveAccount.mutate({name:account.trim(),active:true},{onSuccess:()=>setAccount("")})}}>
+          <input className="form-input" required maxLength={80} aria-label="Account name" placeholder="Account name" value={account} onChange={e=>setAccount(e.target.value)}/>
+          <Button disabled={!account.trim()||saveAccount.isPending}>Add account</Button>
+        </form>
+        {accounts.error && <p>{accounts.error.message}</p>}
+        <div className="mt-3 grid gap-x-6 sm:grid-cols-2">{accounts.data?.map(a=><div key={a.name} className="flex items-center justify-between border-t py-2">
+          <span>{a.name} {a.active?"":"(inactive)"}</span>
+          <Button size="sm" variant="outline" disabled={saveAccount.isPending} onClick={()=>saveAccount.mutate({name:a.name,active:!a.active})}>{a.active?"Deactivate":"Reactivate"}</Button>
+        </div>)}</div>
+      </details>
       <Panel>
         <PanelHeader
           title="Staff directory"
@@ -100,7 +117,7 @@ export default function Employees() {
                 <tr key={employee.id} className={employee.isActive ? "" : "opacity-60"}>
                   <td><div className="font-medium text-[#1d2939]">{employee.name}</div><div className="mt-0.5 font-mono text-[10px]">{employee.employeeCode}{employee.email ? ` · ${employee.email}` : ""}</div></td>
                   <td>{employee.biometricId ? <span className="font-mono text-xs font-medium text-[#344054]">{employee.biometricId}</span> : <span className="text-xs text-[#b54708]">Not set</span>}</td>
-                  <td>{employee.team}</td>
+                  <td>{employee.team}{employee.isQc ? " · QC" : ""}</td>
                   <td><span className="font-mono text-xs font-medium uppercase text-[#0064e6]">{ROLE_LABEL[employee.role]}</span></td>
                   <td className="space-x-1 whitespace-nowrap">
                     <StatusBadge status={employee.isActive ? "Active" : "Inactive"} />
@@ -140,7 +157,9 @@ export default function Employees() {
               <Field label="Machine ID (optional)" hint="Enrollment number on the biometric machine"><input pattern="[A-Za-z0-9]{1,20}" maxLength={20} className="form-input font-mono" placeholder="1100" value={form.biometricId} onChange={(e) => setForm({ ...form, biometricId: e.target.value.trim() })} /></Field>
               <Field label="Full name"><input required minLength={2} maxLength={120} className="form-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
               <Field label="Email (optional)"><input type="email" maxLength={160} className="form-input" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
-              <Field label="Team"><input required minLength={2} maxLength={80} className="form-input" value={form.team} onChange={(e) => setForm({ ...form, team: e.target.value })} /></Field>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isQc} onChange={e=>setForm({...form,isQc:e.target.checked})}/> QC incharge for this team</label>
+              <datalist id="teams">{[...new Set(employees.data?.map(e=>e.team))].map(t=><option key={t} value={t}/>)}</datalist>
+              <Field label="Team" hint="Select a team or enter a new name"><input list="teams" required minLength={2} maxLength={80} className="form-input" value={form.team} onChange={(e) => setForm({ ...form, team: e.target.value })} /></Field>
               <Field label="Role" hint={form.role === "tl" ? `Verifies the daily reports of staff in the ${form.team || "same"} team.` : undefined}><select className="form-input" disabled={editing?.id === user!.id} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as Role })}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></Field>
             </div>
             <div className="flex justify-end gap-2 border-t border-[#edf0f4] pt-4"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={create.isPending || update.isPending}>{editing ? "Save changes" : "Create employee"}</Button></div>

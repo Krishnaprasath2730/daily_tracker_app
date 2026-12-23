@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { ACCOUNTS } from "../../shared/constants";
+
 import { SHIFT_DEFS } from "../../shared/roster";
 import { query, queryOne } from "../db/pool";
 import { isManager } from "../middleware/auth";
@@ -88,6 +88,7 @@ dashboardRouter.get("/", async (req, res) => {
     people: todayRoster.filter((row) => row.shiftCode === def.code).map((row) => ({ id: row.employeeId, name: row.name })),
   })).filter((group) => group.people.length);
 
+  const accounts = await query<{name:string}>("SELECT name FROM report_accounts WHERE active=1 ORDER BY name");
   const byAccount = new Map(production.map((row) => [row.account, row]));
   const trendByDate = new Map(trend.map((row) => [row.date, Number(row.total)]));
   res.json({
@@ -108,7 +109,7 @@ dashboardRouter.get("/", async (req, res) => {
       reportsToVerify: reportQueue.toVerify,
       reportsReturned: reportQueue.returned,
     },
-    production: ACCOUNTS.map((account) => ({
+    production: [...new Set([...accounts.map(a=>a.name), ...byAccount.keys()])].map((account) => ({
       account,
       drt: Number(byAccount.get(account)?.drt ?? 0),
       pmt: Number(byAccount.get(account)?.pmt ?? 0),

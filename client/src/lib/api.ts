@@ -76,3 +76,14 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   delete: <T>(path: string) => request<T>("DELETE", path),
 };
+
+/** Use the same filters and permissions as the on-screen register, including rows beyond its display limit. */
+export async function exportData<T>(path:string,filters:Query){
+  const rows:T[]=[];
+  const limit=1000;
+  for(;;){
+    const batch=await api.get<T[]>(path,{...filters,limit,offset:rows.length});
+    rows.push(...batch);
+    if(batch.length<limit)return rows;
+  }
+}

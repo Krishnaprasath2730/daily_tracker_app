@@ -38,3 +38,7 @@ export function useApiMutation<TInput, TResult = unknown>(
 }
 
 export { api };
+
+export function useAccounts(){
+  return useQuery({queryKey:["accounts"], queryFn:()=>api.get<{name:string;active:number}[]>("/accounts")});
+}

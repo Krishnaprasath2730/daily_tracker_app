@@ -70,6 +70,7 @@
     "dotenv": "^17.2.3",
     "embla-carousel-react": "^8.6.0",
     "esbuild": "^0.27.2",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.1.0",

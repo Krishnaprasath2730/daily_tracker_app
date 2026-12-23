@@ -12,7 +12,7 @@ export const ACCOUNTS = [
   "BOLLORE AIR",
   "BOLLORE SEA",
 ] as const;
-export type Account = (typeof ACCOUNTS)[number];
+export type Account = string;
 
 /** Shift code → timing (or label for off/leave). Defined in shared/roster.ts. */
 export const SHIFTS: Record<string, string> = Object.fromEntries(
@@ -38,7 +38,8 @@ export type ReportStatus = (typeof REPORT_STATUSES)[number];
 /** How long the person who filed a report may still change it while it waits for verification. */
 export const REPORT_EDIT_HOURS = 24;
 
-export const ERROR_TYPES = ["Documentation", "Data entry", "Process delay", "System issue", "Compliance", "Other"] as const;
+export const ERROR_TYPES = ["AME","CNL","REF","VDP"] as const;
+export const OWNERSHIP = ["CS","LOC","HQ"] as const;
 export const SEVERITIES = ["Low", "Medium", "High", "Critical"] as const;
 export type Severity = (typeof SEVERITIES)[number];
 export const ERROR_STATUSES = ["Open", "In review", "Resolved"] as const;

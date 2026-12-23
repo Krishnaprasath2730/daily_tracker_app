@@ -1,3 +1,4 @@
+import type ExcelJS from "exceljs";
 export { ACCOUNTS, SHIFTS, WORK_SHIFT_CODES } from "@shared/constants";
 
 export const todayInput = () => {
@@ -92,4 +93,13 @@ export function parseCsv(text: string): string[][] {
   row.push(cell.trim());
   if (row.some(Boolean)) rows.push(row);
   return rows;
+}
+
+export async function saveWorkbook(book:ExcelJS.Workbook,name:string){
+ const data=await book.xlsx.writeBuffer();
+ const link=document.createElement("a");
+ link.href=URL.createObjectURL(new Blob([data],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+ link.download=name+".xlsx";
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }

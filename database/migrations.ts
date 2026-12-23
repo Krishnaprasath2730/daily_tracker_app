@@ -4,6 +4,7 @@
  * Works on MariaDB 10.4 (XAMPP) and MySQL 8 — column checks use information_schema
  * instead of "ADD COLUMN IF NOT EXISTS", which MySQL does not support.
  */
+import { ACCOUNTS } from "../shared/constants";
 import type { Connection, RowDataPacket } from "mysql2/promise";
 
 type Migration = { id: string; description: string; up: (db: Helpers) => Promise<void> };
@@ -199,6 +200,29 @@ export const MIGRATIONS: Migration[] = [
       // so the TL's queue starts empty instead of holding every old report.
       if (upgrading) {
         await sql("UPDATE daily_reports SET status = 'Verified', review_note = 'Filed before TL verification was introduced', updated_at = updated_at");
+      }
+    },
+  },
+  {
+    id: "2026-12-23-report-masters",
+    description: "Report accounts, QC assignments and workbook fields",
+    up: async ({ sql, addColumn }) => {
+      await sql("CREATE TABLE IF NOT EXISTS report_accounts (name VARCHAR(80) PRIMARY KEY, active TINYINT NOT NULL DEFAULT 1) ENGINE=InnoDB");
+      for (const name of [...ACCOUNTS, "KWE OCEAN EXPORT", "KWE OCEAN IMPORT", "KWE AIR IMPORT", "KWE AIR EXPORT"]) {
+        await sql(`INSERT IGNORE INTO report_accounts (name) VALUES ('${name}')`);
+      }
+      for (const table of ["daily_reports","error_reports"]) {
+        await sql(`INSERT IGNORE INTO report_accounts (name) SELECT DISTINCT account FROM ${table}`);
+      }
+      await addColumn("employees","is_qc","TINYINT NOT NULL DEFAULT 0");
+      for (const [name, type] of Object.entries({
+        mawb:"VARCHAR(100)", permit_no:"VARCHAR(100)", trader:"VARCHAR(255)", qc_implemented:"CHAR(1)",
+        qc_name:"VARCHAR(120)", team:"VARCHAR(80)", ownership:"VARCHAR(3)", preventive_action:"TEXT", declarant_name:"VARCHAR(120)"
+      })) await addColumn("error_reports", name, type+" NULL");
+      await addColumn("daily_reports","shift_in","CHAR(5) NULL");
+      await addColumn("daily_reports","shift_out","CHAR(5) NULL");
+      for (const name of ["amendment","proceeds","checking_count","support_edr_drt","support_edr_pmt","support_man_drt","support_man_pmt"]) {
+        await addColumn("daily_reports", name, "INT UNSIGNED NOT NULL DEFAULT 0");
       }
     },
   },

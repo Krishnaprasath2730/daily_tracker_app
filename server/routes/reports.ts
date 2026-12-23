@@ -1,6 +1,8 @@
+import {shiftTiming} from "../../shared/reportTime";
+import { accountName, checkAccount } from "./accounts";
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { ACCOUNTS, REPORT_STATUSES, SHIFT_CODES, type ReportStatus, type Role } from "../../shared/constants";
+import { REPORT_STATUSES, SHIFT_CODES, type ReportStatus, type Role } from "../../shared/constants";
 import { execute, query, queryOne } from "../db/pool";
 import { isManager } from "../middleware/auth";
 import { audit } from "../services/audit";
@@ -14,10 +16,11 @@ export const reportsRouter = Router();
 const count = z.number().int().min(0).max(100000);
 const minutes = z.number().int().min(0).max(1440);
 
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).or(z.literal("")).default("");
 const reportSchema = z.object({
   employeeId: z.number().int().positive().optional(),
   reportDate: dateString,
-  account: z.enum(ACCOUNTS),
+  account: accountName,
   shiftCode: z.enum(SHIFT_CODES as [string, ...string[]]),
   edrDrt: count,
   edrPmt: count,
@@ -25,18 +28,20 @@ const reportSchema = z.object({
   manPmt: count,
   delayMinutes: minutes,
   extendedMinutes: minutes,
+  shiftIn: clock, shiftOut: clock, amendment: count.default(0), proceeds: count.default(0), checkingCount: count.default(0), supportEdrDrt: count.default(0), supportEdrPmt: count.default(0), supportManDrt: count.default(0), supportManPmt: count.default(0),
   notes: optionalText(2000),
 });
 
 const listSchema = z.object({
   from: dateString.optional(),
   to: dateString.optional(),
-  account: z.enum(ACCOUNTS).optional(),
+  account: accountName.optional(),
   employeeId: z.coerce.number().int().positive().optional(),
   status: z.enum(REPORT_STATUSES).optional(),
   /** review = only the reports waiting for this person to verify. */
   queue: z.enum(["review"]).optional(),
   search: z.string().trim().max(80).optional(),
+  offset: z.coerce.number().int().min(0).max(10000000).default(0),
   limit: z.coerce.number().int().min(1).max(1000).default(300),
 });
 
@@ -51,7 +56,7 @@ type ReportRow = {
 
 const SELECT = `SELECT r.id, r.employee_id AS employeeId, r.report_date AS reportDate, r.account, r.shift_code AS shiftCode,
     r.edr_drt AS edrDrt, r.edr_pmt AS edrPmt, r.man_drt AS manDrt, r.man_pmt AS manPmt,
-    r.delay_minutes AS delayMinutes, r.extended_minutes AS extendedMinutes, r.notes,
+    r.delay_minutes AS delayMinutes, r.extended_minutes AS extendedMinutes, r.notes, r.shift_in AS shiftIn, r.shift_out AS shiftOut, r.amendment AS amendment, r.proceeds AS proceeds, r.checking_count AS checkingCount, r.support_edr_drt AS supportEdrDrt, r.support_edr_pmt AS supportEdrPmt, r.support_man_drt AS supportManDrt, r.support_man_pmt AS supportManPmt,
     r.status, r.review_note AS reviewNote, r.reviewed_at AS reviewedAt, rv.name AS reviewedByName,
     r.created_by AS createdBy, r.created_at AS createdAt, r.updated_at AS updatedAt,
     e.name AS employeeName, e.employee_code AS employeeCode, e.team AS employeeTeam, e.role AS employeeRole
@@ -77,7 +82,7 @@ reportsRouter.get("/", async (req, res) => {
     params.push(term, term, term);
   }
   const rows = await query<ReportRow>(
-    `${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY r.report_date DESC, r.id DESC LIMIT ${filters.limit}`,
+    `${SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY r.report_date DESC, r.id DESC LIMIT ${filters.limit} OFFSET ${filters.offset}`,
     params,
   );
   // The server decides what each person may do with a row; the page only shows the matching buttons.
@@ -101,14 +106,18 @@ function resolveEmployee(req: Request, requested: number | undefined, reportDate
 
 reportsRouter.post("/", async (req, res) => {
   const input = parse(reportSchema, req.body);
+  const timing=shiftTiming(input);
+  if(timing){input.delayMinutes=timing.delayMinutes;input.extendedMinutes=timing.extendedMinutes;}
+  await checkAccount(input.account);
+  if (Boolean(input.shiftIn)!==Boolean(input.shiftOut)) throw badRequest("Enter both shift times");
   const employeeId = resolveEmployee(req, input.employeeId, input.reportDate);
   try {
     // Every new report starts as Submitted: it is now in the verification queue.
     const result = await execute(
       `INSERT INTO daily_reports (employee_id, report_date, account, shift_code, edr_drt, edr_pmt, man_drt, man_pmt,
-         delay_minutes, extended_minutes, notes, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Submitted', ?)`,
+         delay_minutes, extended_minutes, notes, shift_in, shift_out, amendment, proceeds, checking_count, support_edr_drt, support_edr_pmt, support_man_drt, support_man_pmt, status, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Submitted', ?)`,
       [employeeId, input.reportDate, input.account, input.shiftCode, input.edrDrt, input.edrPmt, input.manDrt, input.manPmt,
-        input.delayMinutes, input.extendedMinutes, input.notes ?? null, req.user!.id],
+        input.delayMinutes, input.extendedMinutes, input.notes ?? null, input.shiftIn || null, input.shiftOut || null, input.amendment, input.proceeds, input.checkingCount, input.supportEdrDrt, input.supportEdrPmt, input.supportManDrt, input.supportManPmt, req.user!.id],
     );
     await audit(req, { action: "report.create", entity: "daily_report", entityId: result.insertId });
     res.status(201).json({ id: result.insertId, status: "Submitted" });
@@ -141,6 +150,10 @@ async function loadEditable(req: Request) {
 reportsRouter.put("/:id", async (req, res) => {
   const report = await loadEditable(req);
   const input = parse(reportSchema, req.body);
+  const timing=shiftTiming(input);
+  if(timing){input.delayMinutes=timing.delayMinutes;input.extendedMinutes=timing.extendedMinutes;}
+  await checkAccount(input.account);
+  if (Boolean(input.shiftIn)!==Boolean(input.shiftOut)) throw badRequest("Enter both shift times");
   const employeeId = isManager(req) ? (input.employeeId ?? report.employeeId) : report.employeeId;
   // Saving a returned report is the owner's answer to the Team Lead: it goes back into the queue.
   const resubmit = report.status === "Returned" && report.employeeId === req.user!.id;
@@ -148,9 +161,9 @@ reportsRouter.put("/:id", async (req, res) => {
   try {
     await execute(
       `UPDATE daily_reports SET employee_id = ?, report_date = ?, account = ?, shift_code = ?, edr_drt = ?, edr_pmt = ?,
-         man_drt = ?, man_pmt = ?, delay_minutes = ?, extended_minutes = ?, notes = ?, status = ? WHERE id = ?`,
+         man_drt = ?, man_pmt = ?, delay_minutes = ?, extended_minutes = ?, notes = ?, shift_in = ?, shift_out = ?, amendment = ?, proceeds = ?, checking_count = ?, support_edr_drt = ?, support_edr_pmt = ?, support_man_drt = ?, support_man_pmt = ?, status = ? WHERE id = ?`,
       [employeeId, input.reportDate, input.account, input.shiftCode, input.edrDrt, input.edrPmt, input.manDrt, input.manPmt,
-        input.delayMinutes, input.extendedMinutes, input.notes ?? null, status, report.id],
+        input.delayMinutes, input.extendedMinutes, input.notes ?? null, input.shiftIn || null, input.shiftOut || null, input.amendment, input.proceeds, input.checkingCount, input.supportEdrDrt, input.supportEdrPmt, input.supportManDrt, input.supportManPmt, status, report.id],
     );
   } catch (error) {
     if (isDuplicateKey(error)) throw conflict("Another report already exists for this employee, date, account and shift");

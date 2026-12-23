@@ -1,3 +1,4 @@
+import { accountsRouter } from "./routes/accounts";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,6 +68,7 @@ export function createApp() {
   // Everything below needs a signed-in user who has set their own password.
   api.use(requireAuth, requirePasswordCurrent);
   api.use("/dashboard", dashboardRouter);
+  api.use("/accounts", accountsRouter);
   api.use("/employees", employeesRouter);
   api.use("/reports", reportsRouter);
   api.use("/errors", errorsRouter);

@@ -1,22 +1,23 @@
+import {toast} from "sonner";
 import { useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CircleAlert, Download, Plus, Search } from "lucide-react";
-import { ERROR_STATUSES, ERROR_TYPES, SEVERITIES, type Account, type ErrorStatus, type Severity } from "@shared/constants";
+import { ERROR_STATUSES, ERROR_TYPES, SEVERITIES, OWNERSHIP, type ErrorStatus, type Severity } from "@shared/constants";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState, ErrorState, Field, LoadingState, PageHeader, Panel, PanelHeader, StatusBadge } from "@/components/Workspace";
-import { useApiMutation, useEmployees } from "@/hooks/use-data";
+import { useAccounts, useApiMutation, useEmployees } from "@/hooks/use-data";
 import { useDebounced } from "@/hooks/use-debounced";
-import { api } from "@/lib/api";
-import { ACCOUNTS, downloadCsv, formatDate, todayInput } from "@/lib/operations";
+import { api, exportData } from "@/lib/api";
+import { formatDate, todayInput, saveWorkbook } from "@/lib/operations";
 import type { ErrorReport } from "@/lib/types";
 import { useAuth } from "@/providers/auth";
 
 const blankForm = (employeeId: number) => ({
   employeeId,
   reportDate: todayInput(),
-  account: ACCOUNTS[0] as Account,
-  errorType: ERROR_TYPES[0] as string,
+  account:"", team:"", mawb:"", permitNo:"", trader:"", qcImplemented:"", qcId:"", ownership:"", preventiveAction:"",
+  errorType: "",
   reference: "",
   description: "",
   severity: "Medium" as Severity,
@@ -33,6 +34,10 @@ export default function ErrorReports() {
   const debouncedSearch = useDebounced(search, 300);
   const employees = useEmployees();
 
+  const master=useAccounts();
+  const accounts=master.data?.filter(a=>a.active).map(a=>a.name)??[];
+  const teams=[...new Set(employees.data?.map(e=>e.team))].sort();
+  const members=employees.data?.filter(e=>e.team===form.team)??[];
   const all = useQuery({ queryKey: ["errors", "all"], queryFn: () => api.get<ErrorReport[]>("/errors") });
   const filters = { search: debouncedSearch, status, severity };
   const errors = useQuery({
@@ -41,7 +46,7 @@ export default function ErrorReports() {
     placeholderData: keepPreviousData,
   });
 
-  const create = useApiMutation((body: typeof form) => api.post("/errors", { ...body, reference: body.reference || undefined, correctiveAction: body.correctiveAction || undefined }), {
+  const create = useApiMutation((body: typeof form) => api.post("/errors", { ...body, qcId:Number(body.qcId)||undefined, reference: body.reference || undefined, correctiveAction: body.correctiveAction || undefined }), {
     invalidate: ["errors"],
     success: "Error report logged",
     errorTitle: "Could not log error",
@@ -59,9 +64,11 @@ export default function ErrorReports() {
     create.mutate(form, { onSuccess: () => { setOpen(false); setForm(blankForm(user!.id)); } });
   }
 
-  function exportRows() {
-    downloadCsv(`infinity-error-reports-${todayInput()}.csv`, ["Date", "Employee", "Employee ID", "Account", "Type", "Reference", "Severity", "Status", "Description", "Corrective action", "Reported by"],
-      rows.map((r) => [r.reportDate, r.employeeName, r.employeeCode, r.account, r.errorType, r.reference, r.severity, r.status, r.description, r.correctiveAction, r.reportedByName]));
+  const [exporting,setExporting]=useState(false);
+  async function exportRows() {
+    setExporting(true);
+    try {const {errorWorkbook}=await import("@/lib/workbooks");
+    await saveWorkbook(errorWorkbook(await exportData<ErrorReport>("/errors", filters),employees.data??[],accounts), "Error Report");} catch {toast.error("Excel export failed")}finally{setExporting(false)}
   }
 
   return (
@@ -70,7 +77,7 @@ export default function ErrorReports() {
         eyebrow="Quality & exceptions"
         title="Error report"
         description="Log operational issues, record corrective action and track each case through review to resolution."
-        actions={<><Button variant="outline" onClick={exportRows} disabled={!rows.length}><Download className="h-4 w-4" /> Export</Button><Button onClick={() => { setForm(blankForm(user!.id)); setOpen(true); }}><Plus className="h-4 w-4" /> Log error</Button></>}
+        actions={<><Button variant="outline" onClick={exportRows} disabled={exporting || !employees.data || !master.data}><Download className="h-4 w-4" /> {exporting?"Exporting…":rows.length?"Export Excel":"Excel template"}</Button><Button onClick={() => { setForm({...blankForm(user!.id),team:employees.data?.find(e=>e.id===user!.id)?.team??user!.team}); setOpen(true); }}><Plus className="h-4 w-4" /> Log error</Button></>}
       />
       <div className="mb-5 grid grid-cols-3 gap-3">
         {ERROR_STATUSES.map((item) => (
@@ -99,6 +106,8 @@ export default function ErrorReports() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2"><StatusBadge status={error.severity} /><span className="font-mono text-[10px] uppercase tracking-wider text-[#667085]">{error.account}</span><span className="text-xs text-[#98a2b3]">·</span><span className="text-xs text-[#667085]">{error.errorType}</span></div>
                   <p className="mt-3 max-w-4xl whitespace-pre-line text-sm leading-6 text-[#344054]">{error.description}</p>
+                  <p className="mt-2 text-xs text-slate-600">{[error.team,error.mawb,error.permitNo,error.trader,error.ownership,error.qcImplemented && "QC "+error.qcImplemented,error.qcName].filter(Boolean).join(" · ")}</p>
+                  {error.preventiveAction && <p className="mt-2 text-xs">Preventive action · {error.preventiveAction}</p>}
                   {error.correctiveAction && <div className="mt-3 border-l-2 border-[#b9d5fb] pl-3 text-xs leading-5 text-[#667085]"><span className="font-medium text-[#344054]">Corrective action: </span>{error.correctiveAction}</div>}
                   <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-wide text-[#98a2b3]"><span>{error.employeeName}</span><span>{formatDate(error.reportDate)}</span>{error.reference && <span>REF {error.reference}</span>}{error.reportedByName && <span>Logged by {error.reportedByName}</span>}</div>
                 </div>
@@ -119,19 +128,19 @@ export default function ErrorReports() {
         <DialogContent className="max-h-[92dvh] max-w-2xl overflow-y-auto">
           <DialogHeader><DialogTitle>Log an error</DialogTitle><DialogDescription>Provide enough detail for review and corrective action.</DialogDescription></DialogHeader>
           <form onSubmit={submit} className="mt-2 space-y-4">
+            {(employees.error||master.error) && <p role="alert">Unable to load master data. Refresh and try again.</p>}
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Employee">
-                {isManager ? <select className="form-input" value={form.employeeId} onChange={(e) => setForm({ ...form, employeeId: Number(e.target.value) })}>{employees.data?.map((e) => <option value={e.id} key={e.id}>{e.name}</option>)}</select>
-                  : <input className="form-input bg-[#f8fafc]" disabled value={user!.name} />}
-              </Field>
-              <Field label="Date"><input required type="date" className="form-input" max={todayInput()} value={form.reportDate} onChange={(e) => setForm({ ...form, reportDate: e.target.value })} /></Field>
-              <Field label="Account"><select className="form-input" value={form.account} onChange={(e) => setForm({ ...form, account: e.target.value as Account })}>{ACCOUNTS.map((item) => <option key={item}>{item}</option>)}</select></Field>
-              <Field label="Error type"><select className="form-input" value={form.errorType} onChange={(e) => setForm({ ...form, errorType: e.target.value })}>{ERROR_TYPES.map((t) => <option key={t}>{t}</option>)}</select></Field>
-              <Field label="Reference (optional)"><input className="form-input" maxLength={100} placeholder="AWB, job or entry reference" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
+              <Field label="Date"><input required type="date" className="form-input" max={todayInput()} value={form.reportDate} onChange={e=>setForm({...form,reportDate:e.target.value})}/></Field>
+              {([["reference","HAWB / HBL"],["mawb","MAWB / OBL"],["permitNo","Permit no"],["trader","Exporter / importer name"]] as const).map(([key,label])=><Field key={key} label={label}><input className="form-input" maxLength={key==="trader"?255:100} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}/></Field>)}
+              <Field label="Team"><select className="form-input" required disabled={!isManager} value={form.team} onChange={e=>setForm({...form,team:e.target.value,employeeId:0,qcId:""})}><option value="">Select team</option>{teams.map(t=><option key={t}>{t}</option>)}</select></Field>
+              <Field label="Declarant name"><select required disabled={!isManager} className="form-input" value={form.employeeId||""} onChange={e=>setForm({...form,employeeId:Number(e.target.value)})}><option value="">Select declarant</option>{members.map(m=><option key={m.id} value={m.id}>{m.name} · {m.employeeCode}</option>)}</select></Field>
+              {([["errorType","Err details",ERROR_TYPES],["qcImplemented","QC implemented",["Y","N"]],["ownership","Ownership",OWNERSHIP],["account","Account",accounts]] as const).map(([key,label,options])=><Field key={key} label={label}><select className="form-input" required value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})}><option value="">Select</option>{options.map(a=><option key={a}>{a}</option>)}</select></Field>)}
+              <Field label="QC incharge" hint={members.some(m=>m.isQc)?undefined:"An admin can assign QC in Employees."}><select className="form-input" required={form.qcImplemented==="Y"} value={form.qcId} onChange={e=>setForm({...form,qcId:e.target.value})}><option value="">Select QC incharge</option>{members.filter(m=>m.isQc).map(m=><option key={m.id} value={m.id}>{m.name} · {m.employeeCode}</option>)}</select></Field>
               <Field label="Severity"><select className="form-input" value={form.severity} onChange={(e) => setForm({ ...form, severity: e.target.value as Severity })}>{SEVERITIES.map((s) => <option key={s}>{s}</option>)}</select></Field>
             </div>
-            <Field label="What happened?"><textarea required minLength={5} maxLength={3000} className="form-input" placeholder="Describe the issue and where it occurred" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
-            <Field label="Immediate corrective action (optional)"><textarea maxLength={3000} className="form-input" placeholder="Action already taken or next verification step" value={form.correctiveAction} onChange={(e) => setForm({ ...form, correctiveAction: e.target.value })} /></Field>
+            <Field label="Root cause"><textarea required minLength={1} maxLength={3000} className="form-input" placeholder="Describe the cause of the error" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></Field>
+            <Field label="Corrective action"><textarea maxLength={3000} className="form-input" placeholder="Action already taken or next verification step" value={form.correctiveAction} onChange={(e) => setForm({ ...form, correctiveAction: e.target.value })} /></Field>
+            <Field label="Preventive action"><textarea className="form-input" maxLength={3000} value={form.preventiveAction} onChange={e=>setForm({...form,preventiveAction:e.target.value})}/></Field>
             <div className="flex justify-end gap-2 border-t border-[#edf0f4] pt-4"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" disabled={create.isPending}>{create.isPending ? "Logging…" : "Log error"}</Button></div>
           </form>
         </DialogContent>

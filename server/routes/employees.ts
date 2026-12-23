@@ -26,7 +26,7 @@ type EmployeeRow = {
   createdAt: Date;
 };
 
-const FULL_COLUMNS = `id, employee_code AS employeeCode, biometric_id AS biometricId, name, email, team, role, is_active AS isActive,
+const FULL_COLUMNS = `id, employee_code AS employeeCode, biometric_id AS biometricId, name, email, team, is_qc AS isQc, role, is_active AS isActive,
   must_change_password AS mustChangePassword, last_login_at AS lastLoginAt, (locked_until IS NOT NULL AND locked_until > NOW()) AS isLocked, created_at AS createdAt`;
 
 const toEmployee = (row: EmployeeRow) => ({ ...row, isActive: Boolean(row.isActive), mustChangePassword: Boolean(row.mustChangePassword), isLocked: Boolean(row.isLocked) });
@@ -41,7 +41,7 @@ employeesRouter.get("/", async (req, res) => {
     res.json(rows.map(toEmployee));
     return;
   }
-  const rows = await query("SELECT id, employee_code AS employeeCode, name, team FROM employees WHERE is_active = 1 ORDER BY name");
+  const rows = await query("SELECT id, employee_code AS employeeCode, name, team, is_qc AS isQc FROM employees WHERE is_active = 1 ORDER BY name");
   res.json(rows);
 });
 
@@ -59,6 +59,7 @@ const createSchema = z.object({
   biometricId: biometricId.optional().or(z.literal("").transform(() => undefined)),
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().toLowerCase().email().max(160).optional().or(z.literal("").transform(() => undefined)),
+  isQc: z.boolean().optional(),
   team: z.string().trim().min(2).max(80).default("Support"),
   role: z.enum(ROLES).default("employee"),
   password: z.string().max(128).optional().or(z.literal("").transform(() => undefined)),
@@ -73,9 +74,9 @@ employeesRouter.post("/", requireRole("admin"), async (req, res) => {
   const password = input.password ?? temporaryPassword();
   try {
     const result = await execute(
-      `INSERT INTO employees (employee_code, biometric_id, name, email, team, role, password_hash, must_change_password)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
-      [input.employeeCode, input.biometricId ?? null, input.name, input.email ?? null, input.team, input.role, await hashPassword(password)],
+      `INSERT INTO employees (employee_code, biometric_id, name, email, team, is_qc, role, password_hash, must_change_password)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      [input.employeeCode, input.biometricId ?? null, input.name, input.email ?? null, input.team, input.isQc ? 1 : 0, input.role, await hashPassword(password)],
     );
     if (input.biometricId) await convertLinkedPunches();
     await audit(req, { action: "employee.create", entity: "employee", entityId: result.insertId, details: { code: input.employeeCode, role: input.role } });
@@ -90,6 +91,7 @@ employeesRouter.post("/", requireRole("admin"), async (req, res) => {
 const updateSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   email: z.string().trim().toLowerCase().email().max(160).nullable().optional().or(z.literal("").transform(() => null)),
+  isQc: z.boolean().optional(),
   team: z.string().trim().min(2).max(80).optional(),
   role: z.enum(ROLES).optional(),
   isActive: z.boolean().optional(),
@@ -110,6 +112,7 @@ employeesRouter.patch("/:id", requireRole("admin"), async (req, res) => {
   const params: (string | number | null)[] = [];
   if (input.name !== undefined) { sets.push("name = ?"); params.push(input.name); }
   if (input.email !== undefined) { sets.push("email = ?"); params.push(input.email); }
+  if (input.isQc !== undefined) { sets.push("is_qc = ?"); params.push(input.isQc ? 1 : 0); }
   if (input.team !== undefined) { sets.push("team = ?"); params.push(input.team); }
   if (input.role !== undefined) { sets.push("role = ?"); params.push(input.role); }
   if (input.isActive !== undefined) { sets.push("is_active = ?"); params.push(input.isActive ? 1 : 0); }

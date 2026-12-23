@@ -176,3 +176,16 @@ describe("daily report send → verify flow", () => {
     expect(res.status).toBe(403);
   });
 });
+
+it("checks account, team and QC assignments before storing error fields",async()=>{
+  const {staff,tl,otherTl}=people;
+  await execute("UPDATE employees SET is_qc=1 WHERE id IN (?,?)",[tl.id,otherTl.id]);
+  const input={employeeId:staff.id,reportDate:localDateKey(),team:TEAM,account:"KWE AIR IMPORT",qcImplemented:"Y",qcId:tl.id,errorType:"CNL",ownership:"CS",description:"Test cause",severity:"Medium",mawb:"001",trader:"Test",permitNo:"P1",preventiveAction:"Follow up"};
+  for(const change of [{qcId:otherTl.id},{team:TEAM+"-B"},{account:"missing-"+suffix}]){
+    expect((await post(staff,"/api/errors",{...input,...change})).status).toBe(400);
+  }
+  const result=await post(staff,"/api/errors",input);
+  expect(result.status).toBe(201);
+  const errors=await staff.agent.get("/api/errors");
+  expect(errors.body).toContainEqual(expect.objectContaining({id:result.body.id,team:TEAM,mawb:"001",preventiveAction:"Follow up",qcName:expect.any(String)}));
+});

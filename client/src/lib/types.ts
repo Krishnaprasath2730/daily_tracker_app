@@ -1,5 +1,5 @@
-import type { Account, AttendanceStatus, ErrorStatus, LeaveStatus, LeaveType, ReportStatus, Role, Severity, SwapStatus, PunchDirection } from "@shared/constants";
-import type { LeaveSpan } from "@shared/roster";
+import type { Account, AttendanceStatus, ErrorStatus, LeaveStatus, LeaveType, ReportStatus, Role, Severity, SwapStatus, PunchDirection } from "../../../shared/constants";
+import type { LeaveSpan } from "../../../shared/roster";
 
 // Date-time values arrive from the API as ISO strings; DATE values as "YYYY-MM-DD".
 
@@ -13,7 +13,7 @@ export type User = {
   mustChangePassword: boolean;
 };
 
-export type EmployeeSummary = { id: number; employeeCode: string; name: string; team: string; biometricId?: string | null };
+export type EmployeeSummary = { isQc: number; id: number; employeeCode: string; name: string; team: string; biometricId?: string | null };
 
 export type Employee = EmployeeSummary & {
   biometricId: string | null;
@@ -27,6 +27,8 @@ export type Employee = EmployeeSummary & {
 };
 
 export type DailyReport = {
+  shiftIn:string|null; shiftOut:string|null; amendment:number; proceeds:number; checkingCount:number;
+  supportEdrDrt:number; supportEdrPmt:number; supportManDrt:number; supportManPmt:number;
   id: number;
   employeeId: number;
   employeeName: string;
@@ -58,6 +60,7 @@ export type DailyReport = {
 export type ReportSummary = { toVerify: number; returned: number };
 
 export type ErrorReport = {
+  mawb:string|null; permitNo:string|null; trader:string|null; qcImplemented:string|null; qcName:string|null; team:string|null; ownership:string|null; preventiveAction:string|null;
   id: number;
   employeeId: number;
   employeeName: string;
